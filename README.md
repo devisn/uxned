@@ -1,4 +1,4 @@
-UXNED - an UXN console text editor to complete the console suite
+UXNED - an [UXN](https://sr.ht/~rabbits/uxn/) console text editor to complete the console suite
 -----------------------
 (and make varvara any useful on a 128K Spectrum w/o the graphical system, which is too heavy for the machine)<br>
 (as UXN uses an external host OS, it is assumed to use its editor; this is a "self-hosting" effort)
