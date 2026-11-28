@@ -1,0 +1,593 @@
+@on-reset 
+;on-keypress #10 DEO2 
+( Console/vector )
+;linebuf #0100 ADD2
+;text STA2k POP2 ;textend STA2k POP2
+( text window )
+;linebuf
+;mode0-type JMP2
+BRK
+
+@mode BRK ( 00 BRK - text mode , 01 INC - command mode )
+@curline BRK INC ( current line )
+@lastline BRK BRK ( last line num )
+@curchar BRK BRK ( current character in line buffer, to copy )
+@text BRK BRK ( position of the current line in the text )
+@textend BRK BRK ( end of text )
+@shiftfrom BRK BRK ( old end of text, to shift )
+@shiftto BRK BRK ( new end of text, to shift )
+@linelength BRK BRK ( line length, to shift )
+@numfrom BRK BRK ( first number in the command )
+@numto BRK BRK ( second number in the command ) 
+@srchline BRK BRK ( line being searched for )
+
+
+( accept the line )
+@on-keypress
+#12 DEI
+( Console/read )
+DUP #18 DEO
+( Console/write echo ; emulator prints on ENTER )
+ROT ROT STAk
+( buff2 - byte -- byte - buff2 )
+INC2 ;linebuf #0100 ADD2 EQU2k ?&overlap
+( 01 - buffer end reached, jump NZ to overlap )  
+( byte - buff+1 - end )
+POP2 ROT !&isenter
+( buff+1 - byte )
+
+&overlap
+( byte - buff+1 - end )
+POP2 POP2 ;linebuf ROT
+( linebuf - byte )
+
+&isenter
+#0a EQU ?&exit BRK
+( 01 - ENTER/LF pressed, jump NZ to exit )
+
+&exit
+( buff+1 )
+( is this an empty line? )
+;linebuf INC2 EQU2k ( buff+1 =? linebuf+1 ) ?&emptyline !&modechk
+( buff+1 - linebuf+1 )
+
+&emptyline
+( empty line invokes the command mode )
+( text - buff+1 - linebuf+1 )
+( continue accepting lines )
+POP2 POP2 POP2 ;text LDA2 ;linebuf
+;mode1-com JMP2
+BRK
+
+&modechk
+;mode LDA ?&interpret
+
+
+( process the text line )
+( assign a number to the line, make it current )
+;curline LDA2 INC2 ;curline STA2
+( text - buff+1 - linebuf+1 )
+SUB2
+( text - linelength )
+INC2 ;linelength STA2 
+;textend LDA2 EQU2k ?&firstline
+( text - textend )
+( now, find the text window to insert the line into )
+;curline LDA2 #0000 NEQ2 ?&pro-search
+!&shift
+
+&pro-search
+SWP2 #0001 SWP2 #0001 SUB2
+( textend - foundline - text )
+&findloop
+INC2 ROT2 EQU2k ?&notfound ROT2 ROT2 LDAk #0a NEQ ?&findloop
+( textend - foundline - text )
+SWP2 ;curline LDA2 EQU2k ?&linefound POP2 INC2 SWP2 !&findloop
+&linefound
+( textend - text - foundline - curline )
+POP2 POP2 INC2 SWP2 !&shift
+
+&notfound
+( lastline - text - textend )
+ROT2 ;curline STA2
+( update the curline to lastline+1 )
+( text is at textend, no shifting required, just update textend and append to the end )
+;linelength LDA2 ADD2 ;textend STA2 ;linebuf !&copyloop
+
+&shift
+( text - textend )
+DUP2
+;linelength LDA2 ADD2 
+( text - shiftfrom - shiftto )
+;shiftto STA2k POP2 ;textend STA2k POP2
+( text - shiftfrom - shiftto )
+SWP2
+
+&shiftloop
+( general memory operation = insert line = shift the text forwards )
+( text - shiftto - shiftfrom )
+;shiftfrom STA2k POP2 LDA 
+( text - shiftto - byte )
+ROT ROT STAk 
+( text - byte - shiftto )
+ROT POP #0001 SUB2 SWP2
+( shiftto-1 - text )
+;shiftfrom LDA2 #0001 SUB2 GTH2k ?&shiftend 
+( shiftto-1 - text - shiftfrom-1 )
+;shiftfrom STA2k POP2 ROT2 SWP2 !&shiftloop
+( text - shiftto-1 - shiftfrom-1 )
+
+&shiftend
+( shiftto-1 - text - shiftfrom-1 )
+ROT2 POP2 POP2 ;linebuf !&copyloop
+
+&firstline
+( text - textend )
+;linelength LDA2 ADD2 ;textend STA2
+;linebuf
+
+( actually, copyloop gets the text window address and buffer, general enough )
+( text - linebuf )
+&copyloop
+LDAk #0a EQUk ?&endline POP ROT ROT INC2 ( text - byte - buff+1 )
+;curchar STA2 ( text - byte , buff+1 in curchar )
+ROT ROT STAk INC2 ROT POP ( text+1 )
+;curchar LDA2 !&copyloop ( text+1 - buff+1 )
+
+&endline
+( text - linebuf - #0a - #0a )
+POP2 POP2 #0a ROT ROT STAk
+( #0a - text )
+POP2 POP ;text LDA2 ;linebuf BRK
+
+
+&interpret
+( text - buff+1 - linebuf+1 )
+( is the first symbol a number? )
+POP2 ;linebuf ;linebuf
+( text - buff+1 - linebuf - linebuf )
+LDAk #24 EQU ( $? ) ?&lastline
+( linebuf - linebuf )
+LDAk #30 LTH ?&int-nonnum
+LDAk #39 GTH ?&int-nonnum
+;numcollect JSR2
+
+( text - buff+1 - linebuf - linebuf+numlen - number )
+;numfrom STA2
+( text - buff+1 - linebuf - linebuf+numlen+1 )
+LDAk #2c EQU ?&secnnum ;numfrom LDA2 ;numto STA2 !&int-postnum ( comma? )
+
+&secnnum
+( text - buff+1 - linebuf - linebuf+numlen+1 )
+INC2 LDAk #24 EQU ( $? ) ?&lastline
+DUP2
+( text - buff+1 - linebuf - linebuf+numlen+2 - linebuf+numlen+2 )
+LDAk #30 LTH ?&int-error
+LDAk #39 GTH ?&int-error
+;numcollect JSR2
+
+( text - buff+1 - linebuf - linebuf+numlen - number )
+;numto STA2
+( text - buff+1 - linebuf - linebuf+numlen+1 )
+!&int-postnum
+
+&lastline
+( find the last line once $ is encountered in the number )
+( call routine, same as when $ is encountered as a single command )
+( text - buff+1 - linebuf - linebuf+numlen+2 )
+;findlastline JSR2
+;lastline LDA2 ;numto STA2
+( text - buff+1 - linebuf - linebuf+numlen+1 )
+INC2
+!&int-letter
+
+&int-postnum
+( text - buff+1 - linebuf - linebuf+numlen+1 )
+;findlastline JSR2
+;numto LDA2 ;curline STA2
+;curline LDA2 ;lastline LDA2 LTH2 ?&int-letter
+;lastline LDA2 ;curline STA2 
+!&int-letter
+
+&int-nonnum
+( text - buff+1 - linebuf - linebuf )
+;curline LDA2 #0000 NEQ2 ?&int-letter
+#0001 ;curline STA2
+
+&int-letter
+( lines are all set up in @numfrom , @numto, @curline )
+( check for lastline )
+#00
+;numfrom LDA2 ;lastline LDA2 GTH2 ?&int-unrec
+;numto LDA2 ;lastline LDA2 GTH2 ?&int-unrec
+POP
+
+( ready to read the letter )
+LDAk
+
+#0a EQUk ?&int-change
+POP #61 EQUk ?&int-append
+POP #69 EQUk ?&int-insert
+POP #2e EQUk ?&int-printline
+POP #63 EQUk ?&int-replace
+POP #72 EQUk ?&int-fileread
+POP #64 EQUk ?&int-delete
+POP #70 EQUk ?&int-print
+POP #77 EQUk ?&int-filewrite
+POP #71 EQUk ?&int-quit
+!&int-unrec
+
+&int-quit
+#80 #0f DEO BRK
+( successful termination by writing to .System/state )
+
+&int-change
+POP2
+( enter = current line change )
+;numto LDA2 ;curline STA2
+POP2 POP2 POP2
+;curline LDA2 ;lastline LDA2 LTH2 ?&int-end
+;lastline LDA2 ;curline STA2 
+!&int-end
+
+&int-append
+POP2
+( a append )
+;curline LDA2 #0001 SUB2 ;curline STA2
+( text - buff+1 - linebuf - linebuf )
+POP2 POP2 POP2
+;mode0-type JMP2
+
+&int-insert
+POP2
+( i insert )
+;curline LDA2 #0002 SUB2 ;curline STA2
+( text - buff+1 - linebuf - linebuf )
+POP2 POP2 POP2
+;mode0-type JMP2
+
+&int-printline
+POP2
+( . print line )
+;curline LDA2 ;numprint JSR2 #20 #18 DEO
+;text LDA2 ;textend LDA2 EQU2k ?&int-prend2
+( text - textend )
+;curline LDA2
+;findline JSR2
+;shiftto LDA2
+( text - textend - linebegin )
+&int-curlineloop
+LDAk #18 DEOk POP #0a EQU ?&int-prend INC2 !&int-curlineloop
+&int-prend
+( text - buff+1 - linebuf - linebuf - text - textend - linebegin )
+POP2 POP2 POP2 POP2 POP2 POP2
+!&int-end
+&int-prend2
+POP2 POP2 POP2 POP2 POP2 !&int-end
+
+&int-replace
+POP2
+( c replace )
+;text LDA2 ;textend LDA2
+( text - textend )
+;curline LDA2
+;findline JSR2
+;shiftto LDA2 ;shiftfrom LDA2
+;move JSR2
+POP2 POP2 POP2 POP2 POP2
+;curline LDA2 #0002 SUB2 ;curline STA2 ;mode0-type JMP2 
+
+&int-fileread
+POP2
+( r read and append )
+( text - buff+1 - linebuf - linebuf )
+DUP2 ( letter )
+INC2
+&rd-nameloop
+INC2 LDAk #18 DEOk POP #0a EQU ?&rd-filename
+!&rd-nameloop
+&rd-filename
+#00 ROT ROT STA
+INC2 INC2 #a8 DEO2 ( .File/name )
+( text - buff+1 - linebuf )
+#ffff ;textend LDA2 SUB2 #aa DEO2k POP ( .File/length )
+( text - buff+1 - linebuf - length )
+;numprint JSR2 #0a #18 DEO
+;textend LDA2 #ac DEO2 ( .File/read )
+#a2 DEI2 ( .File/success ) DUP2 ;numprint JSR2 #0a #18 DEO
+;textend LDA2 ADD2 DUP2 #0a ROT ROT STA INC2 ;textend STA2
+POP2 POP2
+;findlastline JSR2
+
+!&int-end
+
+&int-delete
+POP2
+( d delete )
+;text LDA2 ;textend LDA2
+( text - textend )
+;numfrom LDA2
+;findline JSR2
+;shiftto LDA2 ROT2 ROT2 
+POP2 POP2
+;text LDA2 ;textend LDA2
+( shiftto - text - textend )
+;numto LDA2
+( shiftto - text - textend - curline )
+;findline JSR2
+( shiftto - text - textend )
+ROT2
+;shiftfrom LDA2
+( text - textend - shiftto - shiftfrom )
+;move JSR2
+( text - buff+1 - linebuf - linebuf - newtextend )
+POP2 POP2 POP2 POP2
+;findlastline JSR2
+;mode1-com JMP2
+
+&int-print
+POP2
+( p print )
+;text LDA2 ;textend LDA2
+( text - textend )
+;numfrom LDA2
+;findline JSR2
+;shiftto LDA2 ROT2 ROT2 POP2 POP2
+;text LDA2 ;textend LDA2 
+( shiftto - text - textend )
+;numto LDA2
+;findline JSR2
+ROT2
+;shiftfrom LDA2 #0001 SUB2
+SWP2 #0001 SUB2
+( text - textend - printend - print )
+
+&printloop
+INC2 LDAk #18 DEO EQU2k ?&int-printend
+!&printloop
+&int-printend
+( text - buff+1 - linebuf - linebuf - text - textend - printend - print )
+#0a #18 DEO
+POP2 POP2 POP2 POP2 POP2 POP2 POP2
+!&int-end
+
+&int-filewrite
+POP2
+( w write )
+INC2 INC2
+( space, then filename )
+DUP2
+&int-namecut
+LDAk #0a EQU ?&int-filename
+INC2 !&int-namecut
+&int-filename
+#00 ROT ROT STAk 
+( - name - 00 - nameend0 )
+ROT POP
+( - name - nameend0 )
+SWP2 #0001 SUB2 DUP2 
+( - nameend0 - name-1 - name-1 )
+ROT2
+( - name-1 - name-1 - nameend0 )
+INC2 
+( - name-1 - name-1 - nameend0(+0) )
+SWP2 
+( - name-1 - nameend0(+0) - name-1 )
+SUB2
+( - name-1 - namelength(+0) )
+SWP2 DUP2 INC2
+( - namelength(+0) - name-1 - name )
+ROT2 ROT2 SWP2
+( - name - name-1 - namelength(+0) )
+
+&int-fileprloop
+SWP2 INC2 LDAk #18 DEO SWP2
+#0001 SUB2 #0000 EQU2k ?&int-fileprend
+POP2
+!&int-fileprloop
+
+&int-fileprend
+POP2 POP2 POP2
+( value,length0,nameend )
+#0a #18 DEO
+( - name )
+#a8 DEO2k POP ( .File/name )
+( linebuf preserved )
+;text LDA2 ;textend LDA2
+( text - textend )
+;numfrom LDA2
+;findline JSR2
+;shiftto LDA2 ROT2 ROT2 POP2 POP2
+;text LDA2 ;textend LDA2 
+( shiftto - text - textend )
+;numto LDA2
+;findline JSR2
+ROT2
+;shiftfrom LDA2
+( text - textend - file - fileend )
+SWP2k 
+( text - textend - file - fileend - fileend - file )
+SUB2 DUP2 ;numprint JSR2 #0a #18 DEO
+( text - textend - file - fileend - filelength )
+#aa DEO2 ( .File/length )
+SWP2 #ae DEO2k ( .File/write ) POP SUB2 ( length )
+#a2 DEI2 ( .File/success ) DUP2 ;numprint JSR2 #0a #18 DEO
+EQU2 ?&int-writend
+#3f #18 DEO #0a #18 DEO
+
+&int-writend
+( text - buff+1 - linebuf - linebuf - text - textend )
+POP2 POP2 POP2 POP2 POP2
+
+!&int-end
+
+&int-unrec
+POP2
+( unrecognized )
+#3f #18 DEO ( "?" )
+#0a #18 DEO
+( text - buff+1 - linebuf - linebuf )
+POP2 POP2 POP2
+!&int-end
+
+&int-end
+( end of command line interpretation )
+( text )
+;linebuf
+( text - linebuf )
+;mode1-com JMP2
+BRK
+
+&int-error
+( the unspecified interpreter error ; reset stack and stay in command mode )
+( text - linebuf - linebuf+numlen+2 - linebuf+numlen+2 ) 
+POP2 POP2
+#3f #18 DEO #21 #18 DEO
+#0a #18 DEO
+;mode1-com JMP2
+BRK
+
+
+@mode1-com
+;linebuf #0100 ADD2
+;linebuf
+#01 ;mode STA
+#23 #18 DEO
+BRK
+
+@mode0-type
+;linebuf #0100 ADD2
+;linebuf
+#00 ;mode STA
+#3e #18 DEO
+BRK
+
+@findline
+( text - textend - curline )
+#0001 NEQ2k ?&find-srch
+POP2 SWP2 ROT2 POP2 ;linebuf #00ff ADD2 ROT2 DUP2 !&linefound
+( textend - linebuf+255 - curline - curline )
+
+&find-srch
+POP2
+( text - textend - curline )
+#0001 SUB2 ;srchline STA2
+( text - textend )
+( find the shiftto-shiftfrom of the given line )
+SWP2 #0001 SWP2 #0001 SUB2
+( - textend - #0001 - text-1 )
+&findloop
+INC2 ROT2 EQU2k ?&notfound 
+ROT2 ROT2 LDAk #0a NEQ ?&findloop
+( textend - foundline - text )
+SWP2 ;srchline LDA2 EQU2k ?&linefound
+( textend - text - foundline - srchline )
+POP2 INC2 SWP2 !&findloop
+&linefound
+( textend - text - foundline - curline )
+ROT2 INC2 ;shiftto STA2k POP2
+( beginning of the current line )
+( textend - foundline - curline - text )
+ROT2 ROT2 POP2 POP2
+( textend - text )
+&lastloop
+LDAk #0a EQU ?&lastfound
+INC2 !&lastloop
+
+&lastfound
+INC2 ;shiftfrom STA2k POP2
+( end of the current line )
+SWP2
+( text - textend )
+JMP2r
+
+&notfound
+( lastline - text - textend )
+;shiftfrom STA2k POP2
+;shiftto STA2k POP2
+ROT2 POP2
+JMP2r
+
+@move
+( move - a memory subroutine that deletes a fragment for replacement etc. )
+
+&moveloop
+( textend - shiftto - shiftfrom )
+;shiftfrom STA2k POP2 LDA 
+( textend - shiftto - byte )
+ROT ROT STAk 
+( textend - byte - shiftto )
+ROT POP INC2 SWP2
+( shiftto+1 - textend )
+;shiftfrom LDA2 INC2 
+( shiftto+1 - textend - shiftfrom+1 )
+GTH2k ?&movecont !&moveend
+&movecont 
+( shiftto+1 - textend - shiftfrom+1 )
+;shiftfrom STA2k POP2 ROT2 SWP2 !&moveloop
+( textend - shiftto+1 - shiftfrom+1 )
+
+&moveend
+( shiftfrom=textend )
+( shiftto+1 - textend - shiftfrom+1 )
+ROT2 SUB2 SUB2
+( newtextend )
+;textend STA2
+JMP2r
+
+@findlastline
+( stack is balanced, lastline is stored in curline )
+;linebuf #0100 ADD2
+;textend LDA2
+( text - textend )
+SWP2 #0000 SWP2 #0001 SUB2
+( textend - foundline - text )
+&findloop
+INC2 ROT2 EQU2k ?&notfound ROT2 ROT2 LDAk #0a NEQ ?&findloop
+( textend - foundline - text )
+SWP2 INC2 SWP2 !&findloop
+&notfound
+( lastline - text - textend )
+ROT2 ;curline STA2k POP2 ;lastline STA2
+( update the curline to lastline )
+POP2 POP2
+JMP2r
+
+@numcollect
+( collect a number from the command line )
+( linebuf - linebuf )
+&numloop
+INC2
+LDAk #30 LTH ?&numend
+LDAk #39 GTH ?&numend
+!&numloop
+&numend
+( calculate the number while accepting )
+#0000 ROT2 
+( - linebuf+numlen - #0000 - linebuf )
+&int-numloop
+LDAk #30 SUB #00 SWP
+( - linebuf+numlen - #0000 - linebuf - #digit2 )
+ROT2 ADD2
+( - linebuf+numlen - linebuf - #digit2+#0000 )
+ROT2 ROT2
+( - digits2 - linebuf+numlen - linebuf )
+INC2 EQU2k ?&int-numacc
+ROT2 #000a MUL2 SWP2 !&int-numloop
+( - linebuf+numlen - #digit2+#0000 - linebuf )
+&int-numacc
+( - digit2 - linebuf+numlen+1 - linebuf+numlen+1 )
+ROT2
+JMP2r
+
+@numprint
+( - number #xxxx )
+#2710 ( 10000 ) DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#03ef ( 1000 ) DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#0064 ( 100 ) DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#000a ( 10 ) DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#30 ADD #18 DEO POP
+JMP2r
+
+
+@linebuf

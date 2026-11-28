@@ -1,0 +1,431 @@
+@on-reset 
+;on-keypress #10 DEO2 
+;linebuf #0100 ADD2
+;text STA2k POP2 ;textend STA2k POP2
+;linebuf
+;mode0-type JMP2
+BRK
+
+@mode BRK
+@curline BRK INC 
+@lastline BRK BRK 
+@curchar BRK BRK 
+@text BRK BRK 
+@textend BRK BRK 
+@shiftfrom BRK BRK 
+@shiftto BRK BRK 
+@linelength BRK BRK 
+@numfrom BRK BRK 
+@numto BRK BRK  
+@srchline BRK BRK
+
+
+@on-keypress
+#12 DEI
+DUP #18 DEO
+ROT ROT STAk
+INC2 ;linebuf #0100 ADD2 EQU2k ?&overlap
+POP2 ROT !&isenter
+
+&overlap
+POP2 POP2 ;linebuf ROT
+
+&isenter
+#0a EQU ?&exit BRK
+
+&exit
+;linebuf INC2 EQU2k ?&emptyline !&modechk
+
+&emptyline
+POP2 POP2 POP2 ;text LDA2 ;linebuf
+;mode1-com JMP2
+BRK
+
+&modechk
+;mode LDA ?&interpret
+
+
+;curline LDA2 INC2 ;curline STA2
+SUB2
+INC2 ;linelength STA2 
+;textend LDA2 EQU2k ?&firstline
+;curline LDA2 #0000 NEQ2 ?&pro-search
+!&shift
+
+&pro-search
+SWP2 #0001 SWP2 #0001 SUB2
+&findloop
+INC2 ROT2 EQU2k ?&notfound ROT2 ROT2 LDAk #0a NEQ ?&findloop
+SWP2 ;curline LDA2 EQU2k ?&linefound POP2 INC2 SWP2 !&findloop
+&linefound
+POP2 POP2 INC2 SWP2 !&shift
+
+&notfound
+ROT2 ;curline STA2
+;linelength LDA2 ADD2 ;textend STA2 ;linebuf !&copyloop
+
+&shift
+DUP2
+;linelength LDA2 ADD2 
+;shiftto STA2k POP2 ;textend STA2k POP2
+SWP2
+
+&shiftloop
+;shiftfrom STA2k POP2 LDA 
+ROT ROT STAk 
+ROT POP #0001 SUB2 SWP2
+;shiftfrom LDA2 #0001 SUB2 GTH2k ?&shiftend 
+;shiftfrom STA2k POP2 ROT2 SWP2 !&shiftloop
+
+&shiftend
+ROT2 POP2 POP2 ;linebuf !&copyloop
+
+&firstline
+;linelength LDA2 ADD2 ;textend STA2
+;linebuf
+
+&copyloop
+LDAk #0a EQUk ?&endline POP ROT ROT INC2 
+;curchar STA2 
+ROT ROT STAk INC2 ROT POP 
+;curchar LDA2 !&copyloop 
+
+&endline
+POP2 POP2 #0a ROT ROT STAk
+POP2 POP ;text LDA2 ;linebuf BRK
+
+
+&interpret
+POP2 ;linebuf ;linebuf
+LDAk #24 EQU ?&lastline
+LDAk #30 LTH ?&int-nonnum
+LDAk #39 GTH ?&int-nonnum
+;numcollect JSR2
+
+;numfrom STA2
+LDAk #2c EQU ?&secnnum ;numfrom LDA2 ;numto STA2 !&int-postnum
+
+&secnnum
+INC2 LDAk #24 EQU ?&lastline
+DUP2
+LDAk #30 LTH ?&int-error
+LDAk #39 GTH ?&int-error
+;numcollect JSR2
+
+;numto STA2
+!&int-postnum
+
+&lastline
+;findlastline JSR2
+;lastline LDA2 ;numto STA2
+INC2
+!&int-letter
+
+&int-postnum
+;findlastline JSR2
+;numto LDA2 ;curline STA2
+;curline LDA2 ;lastline LDA2 LTH2 ?&int-letter
+;lastline LDA2 ;curline STA2 
+!&int-letter
+
+&int-nonnum
+;curline LDA2 #0000 NEQ2 ?&int-letter
+#0001 ;curline STA2
+
+&int-letter
+#00
+;numfrom LDA2 ;lastline LDA2 GTH2 ?&int-unrec
+;numto LDA2 ;lastline LDA2 GTH2 ?&int-unrec
+POP
+
+LDAk
+
+#0a EQUk ?&int-change
+POP #61 EQUk ?&int-append
+POP #69 EQUk ?&int-insert
+POP #2e EQUk ?&int-printline
+POP #63 EQUk ?&int-replace
+POP #72 EQUk ?&int-fileread
+POP #64 EQUk ?&int-delete
+POP #70 EQUk ?&int-print
+POP #77 EQUk ?&int-filewrite
+POP #71 EQUk ?&int-quit
+!&int-unrec
+
+&int-quit
+#80 #0f DEO BRK
+
+&int-change
+POP2
+;numto LDA2 ;curline STA2
+POP2 POP2 POP2
+;curline LDA2 ;lastline LDA2 LTH2 ?&int-end
+;lastline LDA2 ;curline STA2 
+!&int-end
+
+&int-append
+POP2
+;curline LDA2 #0001 SUB2 ;curline STA2
+POP2 POP2 POP2
+;mode0-type JMP2
+
+&int-insert
+POP2
+;curline LDA2 #0002 SUB2 ;curline STA2
+POP2 POP2 POP2
+;mode0-type JMP2
+
+&int-printline
+POP2
+;curline LDA2 ;numprint JSR2 #20 #18 DEO
+;text LDA2 ;textend LDA2 EQU2k ?&int-prend2
+;curline LDA2
+;findline JSR2
+;shiftto LDA2
+&int-curlineloop
+LDAk #18 DEOk POP #0a EQU ?&int-prend INC2 !&int-curlineloop
+&int-prend
+POP2 POP2 POP2 POP2 POP2 POP2
+!&int-end
+&int-prend2
+POP2 POP2 POP2 POP2 POP2 !&int-end
+
+&int-replace
+POP2
+;text LDA2 ;textend LDA2
+;curline LDA2
+;findline JSR2
+;shiftto LDA2 ;shiftfrom LDA2
+;move JSR2
+POP2 POP2 POP2 POP2 POP2
+;curline LDA2 #0002 SUB2 ;curline STA2 ;mode0-type JMP2 
+
+&int-fileread
+POP2
+DUP2
+INC2
+&rd-nameloop
+INC2 LDAk #18 DEOk POP #0a EQU ?&rd-filename
+!&rd-nameloop
+&rd-filename
+#00 ROT ROT STA
+INC2 INC2 #a8 DEO2
+#ffff ;textend LDA2 SUB2 #aa DEO2k POP
+;numprint JSR2 #0a #18 DEO
+;textend LDA2 #ac DEO2 
+#a2 DEI2 DUP2 ;numprint JSR2 #0a #18 DEO
+;textend LDA2 ADD2 DUP2 #0a ROT ROT STA INC2 ;textend STA2
+POP2 POP2
+;findlastline JSR2
+
+!&int-end
+
+&int-delete
+POP2
+;text LDA2 ;textend LDA2
+;numfrom LDA2
+;findline JSR2
+;shiftto LDA2 ROT2 ROT2 
+POP2 POP2
+;text LDA2 ;textend LDA2
+;numto LDA2
+;findline JSR2
+ROT2
+;shiftfrom LDA2
+;move JSR2
+POP2 POP2 POP2 POP2
+;findlastline JSR2
+;mode1-com JMP2
+
+&int-print
+POP2
+;text LDA2 ;textend LDA2
+;numfrom LDA2
+;findline JSR2
+;shiftto LDA2 ROT2 ROT2 POP2 POP2
+;text LDA2 ;textend LDA2 
+;numto LDA2
+;findline JSR2
+ROT2
+;shiftfrom LDA2 #0001 SUB2
+SWP2 #0001 SUB2
+
+&printloop
+INC2 LDAk #18 DEO EQU2k ?&int-printend
+!&printloop
+&int-printend
+#0a #18 DEO
+POP2 POP2 POP2 POP2 POP2 POP2 POP2
+!&int-end
+
+&int-filewrite
+POP2
+INC2 INC2
+DUP2
+&int-namecut
+LDAk #0a EQU ?&int-filename
+INC2 !&int-namecut
+&int-filename
+#00 ROT ROT STAk 
+ROT POP
+SWP2 #0001 SUB2 DUP2 
+ROT2
+INC2 
+SWP2 
+SUB2
+SWP2 DUP2 INC2
+ROT2 ROT2 SWP2
+
+&int-fileprloop
+SWP2 INC2 LDAk #18 DEO SWP2
+#0001 SUB2 #0000 EQU2k ?&int-fileprend
+POP2
+!&int-fileprloop
+
+&int-fileprend
+POP2 POP2 POP2
+#0a #18 DEO
+#a8 DEO2k POP
+;text LDA2 ;textend LDA2
+;numfrom LDA2
+;findline JSR2
+;shiftto LDA2 ROT2 ROT2 POP2 POP2
+;text LDA2 ;textend LDA2 
+;numto LDA2
+;findline JSR2
+ROT2
+;shiftfrom LDA2
+SWP2k 
+SUB2 DUP2 ;numprint JSR2 #0a #18 DEO
+#aa DEO2
+SWP2 #ae DEO2k POP SUB2
+#a2 DEI2 DUP2 ;numprint JSR2 #0a #18 DEO
+EQU2 ?&int-writend
+#3f #18 DEO #0a #18 DEO
+
+&int-writend
+POP2 POP2 POP2 POP2 POP2
+
+!&int-end
+
+&int-unrec
+POP2
+#3f #18 DEO
+#0a #18 DEO
+POP2 POP2 POP2
+!&int-end
+
+&int-end
+;linebuf
+;mode1-com JMP2
+BRK
+
+&int-error
+POP2 POP2
+#3f #18 DEO #21 #18 DEO
+#0a #18 DEO
+;mode1-com JMP2
+BRK
+
+
+@mode1-com
+;linebuf #0100 ADD2
+;linebuf
+#01 ;mode STA
+#23 #18 DEO
+BRK
+
+@mode0-type
+;linebuf #0100 ADD2
+;linebuf
+#00 ;mode STA
+#3e #18 DEO
+BRK
+
+@findline
+#0001 NEQ2k ?&find-srch
+POP2 SWP2 ROT2 POP2 ;linebuf #00ff ADD2 ROT2 DUP2 !&linefound
+
+&find-srch
+POP2
+#0001 SUB2 ;srchline STA2
+SWP2 #0001 SWP2 #0001 SUB2
+&findloop
+INC2 ROT2 EQU2k ?&notfound 
+ROT2 ROT2 LDAk #0a NEQ ?&findloop
+SWP2 ;srchline LDA2 EQU2k ?&linefound
+POP2 INC2 SWP2 !&findloop
+&linefound
+ROT2 INC2 ;shiftto STA2k POP2
+ROT2 ROT2 POP2 POP2
+&lastloop
+LDAk #0a EQU ?&lastfound
+INC2 !&lastloop
+
+&lastfound
+INC2 ;shiftfrom STA2k POP2
+SWP2
+JMP2r
+
+&notfound
+;shiftfrom STA2k POP2
+;shiftto STA2k POP2
+ROT2 POP2
+JMP2r
+
+@move
+
+&moveloop
+;shiftfrom STA2k POP2 LDA 
+ROT ROT STAk 
+ROT POP INC2 SWP2
+;shiftfrom LDA2 INC2 
+GTH2k ?&movecont !&moveend
+&movecont 
+;shiftfrom STA2k POP2 ROT2 SWP2 !&moveloop
+
+&moveend
+ROT2 SUB2 SUB2
+;textend STA2
+JMP2r
+
+@findlastline
+;linebuf #0100 ADD2
+;textend LDA2
+SWP2 #0000 SWP2 #0001 SUB2
+&findloop
+INC2 ROT2 EQU2k ?&notfound ROT2 ROT2 LDAk #0a NEQ ?&findloop
+SWP2 INC2 SWP2 !&findloop
+&notfound
+ROT2 ;curline STA2k POP2 ;lastline STA2
+POP2 POP2
+JMP2r
+
+@numcollect
+&numloop
+INC2
+LDAk #30 LTH ?&numend
+LDAk #39 GTH ?&numend
+!&numloop
+&numend
+#0000 ROT2 
+&int-numloop
+LDAk #30 SUB #00 SWP
+ROT2 ADD2
+ROT2 ROT2
+INC2 EQU2k ?&int-numacc
+ROT2 #000a MUL2 SWP2 !&int-numloop
+&int-numacc
+ROT2
+JMP2r
+
+@numprint
+#2710 DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#03ef DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#0064 DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#000a DIV2k DUP #30 ADD #18 DEO MUL2 SUB2
+#30 ADD #18 DEO POP
+JMP2r
+
+
+@linebuf
